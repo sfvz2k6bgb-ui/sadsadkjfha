@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#1c69d4">
+  <title>FW Kassentool – Rechenhilfe</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    #calc { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); padding: var(--gap) var(--pad); }
+    #calc h2 { margin: 0; font-size: var(--fs-lg); }
+    .box { background: #3a3f44; border-radius: 14px; padding: var(--gap) var(--pad); }
+    .box .lbl { font-size: var(--fs-sm); color: #ccc; }
+    .box .val { font-size: var(--fs-xl); font-weight: bold; }
+    #change.neg { color: #e74c3c; }
+    #change.ok { color: #2ecc71; }
+    .quick { display: flex; flex-wrap: wrap; gap: var(--gap); }
+    .quick button, .nav a, .nav button {
+      flex: 1; min-width: 4.5em; min-height: var(--btn); border: 0; border-radius: 12px;
+      background: #1c69d4; color: #fff; font-size: var(--fs-lg);
+    }
+    .quick button.clr { background: #888; }
+    .quick button:active, .nav a:active, .nav button:active { opacity: .6; }
+    .nav { display: flex; gap: var(--gap); margin-top: auto; }
+    .nav a { background: #555; text-decoration: none; display: flex; align-items: center; justify-content: center; }
+    #doneBtn { background: #2e9e4f; }
+  </style>
+</head>
+<body>
+  <section id="calc">
+    <h2>Rechenhilfe</h2>
+    <div class="box"><div class="lbl">Gegeben</div><div class="val" id="given">0,00 €</div></div>
+    <div class="quick">
+      <button data-v="5">5 €</button>
+      <button data-v="10">10 €</button>
+      <button data-v="20">20 €</button>
+      <button data-v="50">50 €</button>
+      <button data-v="100">100 €</button>
+      <button class="clr" id="clr">C</button>
+    </div>
+    <div class="box"><div class="lbl">Rückgeld</div><div class="val" id="change">0,00 €</div></div>
+    <div class="nav">
+      <a href="input.html">← Zurück</a>
+      <button id="doneBtn" type="button">Fertig</button>
+    </div>
+  </section>
+
+  <aside id="receipt">
+    <h2>ZUSAMMENFASSUNG</h2>
+    <div id="lines"></div>
+    <div class="sub" id="subOrder"></div>
+    <div id="pfandBox"></div>
+    <div class="sub" id="subPfand"></div>
+    <div id="total"><span>SUMME</span><span id="sum">0,00 €</span></div>
+  </aside>
+
+  <script src="./articles.js"></script>
+  <script src="./store.js"></script>
+  <script src="./shared.js"></script>
+  <script type="module" src="./sync.js"></script>
+  <script>
+    const qty = loadArr('fwQty');
+    const dep = loadArr('fwDep');
+    const total = renderSummary(qty, dep);
+    let givenC = 0;
+
+    const givenEl = document.getElementById('given');
+    const changeEl = document.getElementById('change');
+    function update() {
+      givenEl.textContent = fmt(givenC / 100);
+      const diff = givenC - Math.round(total * 100);
+      changeEl.textContent = fmt(diff / 100);
+      changeEl.className = 'val ' + (givenC === 0 ? '' : diff < 0 ? 'neg' : 'ok');
+    }
+    document.querySelectorAll('.quick button[data-v]').forEach(b =>
+      b.addEventListener('click', () => { givenC += +b.dataset.v * 100; update(); }));
+    document.getElementById('clr').addEventListener('click', () => { givenC = 0; update(); });
+    update();
+
+    document.getElementById('doneBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('doneBtn');
+      let orderNo = null;
+      if (total > 0) {
+        if (!window.FWSync) { alert('Verbindung wird aufgebaut, bitte kurz warten.'); return; }
+        btn.disabled = true;
+        const register = FWStore.getConfig().deviceNo;
+        const groups = new Map(); // Anzeige -> Positionen
+        articles.forEach((a, i) => {
+          if (a.separator || !(qty[i] > 0) || !a.display) return;
+          if (!groups.has(a.display)) groups.set(a.display, []);
+          groups.get(a.display).push({ name: a.name, count: qty[i] });
+        });
+        const pfand = pfandLines(dep).map(l => ({ text: l.text, count: l.count }));
+        try {
+          if (FWStore.isDemo()) {
+            orderNo = 'T' + ((+localStorage.getItem('fwDemoNo') || 0) + 1);
+            localStorage.setItem('fwDemoNo', orderNo.slice(1));
+          } else {
+            orderNo = await Promise.race([
+              FWSync.nextOrderNo(),
+              new Promise((_, rej) => setTimeout(() => rej(new Error('Keine Verbindung zur Datenbank')), 8000))
+            ]);
+          }
+        } catch (e) {
+          alert('Bestellnummer konnte nicht vergeben werden: ' + e.message);
+          btn.disabled = false;
+          return;
+        }
+        groups.forEach((items, display) =>
+          FWSync.sendOrder({ orderNo, items, display, register, pfand, total }).catch(console.error));
+        alert('Bestellnummer: ' + orderNo);
+      }
+      clearOrder();
+      location.href = 'input.html';
+    });
+
+    lockGestures('#lines, #pfandBox');
+    keepAwake();
+    FWStore.showDemoBanner();
+    FWStore.startArticleSync();
+  </script>
+</body>
+</html>
