@@ -11,42 +11,71 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="stylesheet" href="style.css">
   <style>
-    #calc { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); padding: var(--gap) var(--pad); }
-    #calc h2 { margin: 0; font-size: var(--fs-lg); }
-    .box { background: #3a3f44; border-radius: 14px; padding: var(--gap) var(--pad); }
+    #calc { flex: 2; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); padding: var(--gap) var(--pad); }
+    .disp { display: flex; gap: var(--gap); }
+    .box { flex: 1; background: #3a3f44; border-radius: 14px; padding: var(--gap) var(--pad); min-width: 0; }
     .box .lbl { font-size: var(--fs-sm); color: #ccc; }
-    .box .val { font-size: var(--fs-xl); font-weight: bold; }
-    #change.neg { color: #e74c3c; }
-    #change.ok { color: #2ecc71; }
-    .quick { display: flex; flex-wrap: wrap; gap: var(--gap); }
-    .quick button, .nav a, .nav button {
-      flex: 1; min-width: 4.5em; min-height: var(--btn); border: 0; border-radius: 12px;
-      background: #1c69d4; color: #fff; font-size: var(--fs-lg);
+    .box .val { font-size: var(--fs-xl); font-weight: bold; white-space: nowrap; }
+    #changeBox.neg .val, #changeBox.neg .lbl { color: #e74c3c; }
+    #changeBox.ok .val { color: #2ecc71; }
+
+    .keys {
+      flex: 1; min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      grid-template-rows: repeat(5, 1fr);
+      gap: var(--gap);
     }
-    .quick button.clr { background: #888; }
-    .quick button:active, .nav a:active, .nav button:active { opacity: .6; }
-    .nav { display: flex; gap: var(--gap); margin-top: auto; }
-    .nav a { background: #555; text-decoration: none; display: flex; align-items: center; justify-content: center; }
-    #doneBtn { background: #2e9e4f; }
+    .keys button {
+      min-height: 0; border: 0; border-radius: 12px;
+      background: #4a5056; color: #fff; font-size: var(--fs-xl); font-weight: bold;
+    }
+    .keys button:active { opacity: .6; }
+    .keys .bill { background: #1c69d4; }
+    .keys .clr { background: #888; }
+    .keys .exact { background: #b07a1c; font-size: var(--fs-base); }
+    .keys .exact.on { outline: 3px solid #f0b24a; }
+    .keys #doneBtn { background: #2e9e4f; font-size: var(--fs-base); }
+    .keys #doneBtn:disabled { opacity: .4; }
+    .back {
+      display: flex; align-items: center; justify-content: center;
+      min-height: var(--btn-sm); padding: 0 16px;
+      border-radius: 12px; background: #555; color: #fff;
+      font-size: var(--fs-base); text-decoration: none;
+    }
+    .back:active { opacity: .6; }
+
+    @media (max-height: 480px) {
+      .box { padding: 4px var(--pad); }
+    }
   </style>
 </head>
 <body>
   <section id="calc">
-    <h2>Rechenhilfe</h2>
-    <div class="box"><div class="lbl">Gegeben</div><div class="val" id="given">0,00 €</div></div>
-    <div class="quick">
-      <button data-v="5">5 €</button>
-      <button data-v="10">10 €</button>
-      <button data-v="20">20 €</button>
-      <button data-v="50">50 €</button>
-      <button data-v="100">100 €</button>
-      <button class="clr" id="clr">C</button>
+    <div class="disp">
+      <div class="box"><div class="lbl">Zu zahlen</div><div class="val" id="toPay">0,00 €</div></div>
+      <div class="box"><div class="lbl">Gegeben</div><div class="val" id="given">0,00 €</div></div>
+      <div class="box" id="changeBox"><div class="lbl" id="changeLbl">Rückgeld</div><div class="val" id="change">0,00 €</div></div>
     </div>
-    <div class="box"><div class="lbl">Rückgeld</div><div class="val" id="change">0,00 €</div></div>
-    <div class="nav">
-      <a href="input.html">← Zurück</a>
+    <div class="keys">
+      <button class="bill" data-bill="5">5 €</button>
+      <button data-d="7">7</button><button data-d="8">8</button><button data-d="9">9</button>
+
+      <button class="bill" data-bill="10">10 €</button>
+      <button data-d="4">4</button><button data-d="5">5</button><button data-d="6">6</button>
+
+      <button class="bill" data-bill="20">20 €</button>
+      <button data-d="1">1</button><button data-d="2">2</button><button data-d="3">3</button>
+
+      <button class="bill" data-bill="50">50 €</button>
+      <button data-d=",">,</button><button data-d="0">0</button><button id="back">⌫</button>
+
+      <button class="bill" data-bill="100">100 €</button>
+      <button class="clr" id="clr">C</button>
+      <button class="exact" id="exact">Passend</button>
       <button id="doneBtn" type="button">Fertig</button>
     </div>
+    <a class="back" href="input.html">← Zurück zur Bestellung</a>
   </section>
 
   <aside id="receipt">
@@ -66,23 +95,67 @@
     const qty = loadArr('fwQty');
     const dep = loadArr('fwDep');
     const total = renderSummary(qty, dep);
-    let givenC = 0;
+    const totalC = Math.round(total * 100);
 
-    const givenEl = document.getElementById('given');
-    const changeEl = document.getElementById('change');
+    // Rechenmaschine: Eingabe als Text (max. 7 Zeichen, 2 Nachkommastellen)
+    let inp = '';
+    let exactOn = false;
+    const $ = id => document.getElementById(id);
+    const toStr = c => (c % 100 === 0 ? String(c / 100) : (c / 100).toFixed(2).replace('.', ','));
+    const parseC = () => Math.round((parseFloat(inp.replace(',', '.')) || 0) * 100);
+
     function update() {
-      givenEl.textContent = fmt(givenC / 100);
-      const diff = givenC - Math.round(total * 100);
-      changeEl.textContent = fmt(diff / 100);
-      changeEl.className = 'val ' + (givenC === 0 ? '' : diff < 0 ? 'neg' : 'ok');
+      const givenC = parseC();
+      const diff = givenC - totalC;
+      $('toPay').textContent = fmt(total);
+      $('given').textContent = fmt(givenC / 100);
+      const box = $('changeBox');
+      if (givenC === 0) {
+        $('changeLbl').textContent = 'Rückgeld';
+        $('change').textContent = fmt(0);
+        box.className = 'box';
+      } else if (diff < 0) {
+        $('changeLbl').textContent = 'Noch offen';
+        $('change').textContent = fmt(-diff / 100);
+        box.className = 'box neg';
+      } else {
+        $('changeLbl').textContent = 'Rückgeld';
+        $('change').textContent = fmt(diff / 100);
+        box.className = 'box ok';
+      }
+      $('exact').classList.toggle('on', exactOn);
     }
-    document.querySelectorAll('.quick button[data-v]').forEach(b =>
-      b.addEventListener('click', () => { givenC += +b.dataset.v * 100; update(); }));
-    document.getElementById('clr').addEventListener('click', () => { givenC = 0; update(); });
+
+    document.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => {
+      const d = b.dataset.d;
+      exactOn = false;
+      if (d === ',') {
+        if (inp.includes(',')) return;
+        inp = (inp || '0') + ',';
+      } else {
+        if (inp.length >= 7) return;
+        if (inp.includes(',') && inp.split(',')[1].length >= 2) return;
+        inp = inp === '0' ? d : inp + d;
+      }
+      update();
+    }));
+    document.querySelectorAll('[data-bill]').forEach(b => b.addEventListener('click', () => {
+      exactOn = false;
+      inp = toStr(parseC() + +b.dataset.bill * 100);
+      update();
+    }));
+    $('back').addEventListener('click', () => { inp = inp.slice(0, -1); exactOn = false; update(); });
+    $('clr').addEventListener('click', () => { inp = ''; exactOn = false; update(); });
+    $('exact').addEventListener('click', () => {
+      exactOn = !exactOn;
+      inp = exactOn ? toStr(totalC) : '';
+      update();
+    });
     update();
 
-    document.getElementById('doneBtn').addEventListener('click', async () => {
-      const btn = document.getElementById('doneBtn');
+    // Abschluss inkl. Datenbankfunktionen (unverändert)
+    $('doneBtn').addEventListener('click', async () => {
+      const btn = $('doneBtn');
       let orderNo = null;
       if (total > 0) {
         if (!window.FWSync) { alert('Verbindung wird aufgebaut, bitte kurz warten.'); return; }

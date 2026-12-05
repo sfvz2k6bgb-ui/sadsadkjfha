@@ -8,15 +8,79 @@
   const cfg = FWStore.getConfig();
   if (FWStore.isConfigured()) {
     devInfo.textContent = `Aktuell: ${cfg.role === 'kasse' ? 'Kasse' : 'Anzeige'} ${cfg.deviceNo}`;
+    const back = document.getElementById('backLink');
+    back.href = cfg.role === 'kasse' ? './input.html' : './output.html';
+    back.hidden = false;
   }
 
-  // Gerät starten: Rolle speichern und zur passenden Seite wechseln
+  // Gerät starten: nur mit Datenbankverbindung und gültigem Code
   document.querySelectorAll('.start button').forEach(b =>
-    b.addEventListener('click', () => {
+    b.addEventListener('click', async () => {
+      if (!window.FWSync) { alert('Firebase noch nicht geladen.'); return; }
+      const key = `${b.dataset.role}-${b.dataset.no}`;
+      let codes;
+      try {
+        codes = await Promise.race([
+          FWSync.getDeviceCodes(),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('Zeitüberschreitung')), 8000))
+        ]);
+      } catch (e) {
+        alert('Keine Verbindung zur Datenbank. Start nicht möglich.');
+        return;
+      }
+      if (!codes[key]) { alert('Für dieses Gerät ist kein Code festgelegt (Admin-Bereich).'); return; }
+      const input = prompt('Gerätecode eingeben:');
+      if (input === null) return;
+      if (input.trim() !== codes[key]) { alert('Falscher Code.'); return; }
       FWStore.saveConfig({ role: b.dataset.role, deviceNo: +b.dataset.no });
       location.href = b.dataset.role === 'kasse' ? './input.html' : './output.html';
     })
   );
+
+  // Gerätecodes im Admin-Bereich
+  const codeEl = document.getElementById('codeList');
+  const DEVICES = [
+    ['kasse-1', 'Kasse 1'], ['kasse-2', 'Kasse 2'], ['kasse-3', 'Kasse 3'],
+    ['ausgabe-1', 'Anzeige 1'], ['ausgabe-2', 'Anzeige 2'], ['ausgabe-3', 'Anzeige 3']
+  ];
+  let codes = {};
+  let codesLoaded = false;
+  const newCode = () => {
+    const a = new Uint32Array(1);
+    crypto.getRandomValues(a);
+    return String(a[0] % 1000000).padStart(6, '0');
+  };
+  const renderCodes = () => {
+    codeEl.innerHTML = '';
+    DEVICES.forEach(([key, label]) => {
+      const row = document.createElement('div');
+      row.className = 'code-row';
+      const lbl = document.createElement('span');
+      lbl.textContent = label;
+      const inp = document.createElement('input');
+      inp.type = 'text'; inp.inputMode = 'numeric'; inp.maxLength = 6;
+      inp.placeholder = '6 Ziffern'; inp.value = codes[key] || '';
+      inp.addEventListener('input', () => {
+        inp.value = inp.value.replace(/\D/g, '').slice(0, 6);
+        codes[key] = inp.value;
+      });
+      const gen = document.createElement('button');
+      gen.type = 'button'; gen.textContent = 'Neu';
+      gen.addEventListener('click', () => { codes[key] = newCode(); inp.value = codes[key]; });
+      row.append(lbl, inp, gen);
+      codeEl.appendChild(row);
+    });
+  };
+  const loadCodes = async () => {
+    if (!window.FWSync) { codeEl.textContent = 'Firebase noch nicht geladen.'; return; }
+    try {
+      codes = await FWSync.getDeviceCodes();
+      codesLoaded = true;
+      renderCodes();
+    } catch {
+      codeEl.textContent = 'Codes konnten nicht geladen werden (keine Verbindung).';
+    }
+  };
 
   // Artikelliste zeichnen
   const render = () => {
@@ -99,17 +163,57 @@
     render();
   };
 
+  // Verbundene Geräte anzeigen (online = Heartbeat jünger als 2 Minuten)
+  const deviceEl = document.getElementById('deviceList');
+  let devices = [];
+  let devSub = null;
+  const renderDevices = () => {
+    deviceEl.innerHTML = '';
+    if (!devices.length) {
+      deviceEl.textContent = 'Keine Geräte gefunden.';
+      return;
+    }
+    const now = Date.now();
+    devices
+      .sort((a, b) => a.role.localeCompare(b.role) || a.no - b.no)
+      .forEach(d => {
+        const online = now - d.lastSeen < 120000;
+        const row = document.createElement('div');
+        row.className = 'dev' + (online ? ' on' : '');
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        const name = document.createElement('span');
+        name.textContent = `${d.role === 'kasse' ? 'Kasse' : 'Anzeige'} ${d.no}`;
+        const seen = document.createElement('span');
+        seen.className = 'seen';
+        seen.textContent = (online ? 'online' : 'offline') + ' · ' +
+          new Date(d.lastSeen).toLocaleTimeString('de-DE');
+        row.append(dot, name, seen);
+        deviceEl.appendChild(row);
+      });
+  };
+  const startDevices = () => {
+    if (devSub) return;
+    const run = () => {
+      devSub = FWSync.subscribeDevices(list => { devices = list; renderDevices(); });
+      setInterval(renderDevices, 30000);
+    };
+    if (window.FWSync) run();
+    else window.addEventListener('fwsync-ready', run, { once: true });
+  };
+
   // Administration entsperren
   document.getElementById('unlock').addEventListener('click', async () => {
     if (!await FWStore.requireAdmin()) return;
     adminBox.hidden = false;
     list = FWStore.getArticles();
     render();
+    startDevices();
+    loadCodes();
   });
 
-  // Verbindungstest
+  // Verbindungstest (ungeschützt)
   document.getElementById('dbTest').addEventListener('click', async () => {
-    if (!await FWStore.requireAdmin()) return;
     if (!window.FWSync) { alert('Firebase noch nicht geladen.'); return; }
     try {
       await Promise.race([
@@ -127,9 +231,14 @@
     e.preventDefault();
     if (!window.FWSync) { alert('Firebase noch nicht geladen.'); return; }
     const clean = list.filter(a => a.separator || (a.name && a.name.trim()));
+    if (codesLoaded && Object.values(codes).some(c => c && !/^\d{6}$/.test(c))) {
+      alert('Gerätecodes müssen genau 6 Ziffern haben (oder leer sein).');
+      return;
+    }
     try {
       const pin = form.adminPin.value.trim();
       if (pin) await FWStore.setAdminPin(pin);
+      if (codesLoaded) await FWSync.saveDeviceCodes(codes);
       await FWSync.saveArticles(clean);
       FWStore.saveArticles(clean);
       form.adminPin.value = '';

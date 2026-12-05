@@ -1,4 +1,4 @@
-const CACHE = 'fw-kasse-v34';
+const CACHE = 'fw-kasse-v39';
 const FALLBACK = './index.html';
 const ASSETS = [
   './',

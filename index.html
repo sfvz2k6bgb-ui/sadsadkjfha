@@ -37,12 +37,29 @@
     .tg { min-width: 44px; border: 0; border-radius: 8px; background: #555; color: #fff; }
     .tg.on { background: #2e9e4f; }
     .actions { display: flex; justify-content: flex-end; margin-top: 1rem; }
+    #backLink {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-height: 44px; padding: 0 16px; margin-top: .5rem;
+      border-radius: 8px; background: #1c69d4; color: #fff;
+      font-size: max(16px, var(--fs-base)); text-decoration: none;
+    }
+    #backLink[hidden] { display: none; }
+    #backLink:active { opacity: .6; }
+    #deviceList { display: flex; flex-direction: column; gap: .25rem; }
+    .dev { display: flex; align-items: center; gap: .5rem; padding: 6px 10px; background: #3a3f44; border-radius: 8px; }
+    .dev .dot { width: 12px; height: 12px; border-radius: 50%; background: #888; flex: 0 0 auto; }
+    .dev.on .dot { background: #2ecc71; }
+    .dev .seen { margin-left: auto; font-size: var(--fs-sm); color: #ccc; }
+    .code-row { display: flex; gap: .5rem; align-items: center; margin-bottom: .5rem; }
+    .code-row span { flex: 0 0 7rem; }
+    .code-row input { flex: 1; font-family: monospace; letter-spacing: .2em; }
   </style>
 </head>
 <body>
   <form id="configForm">
-    <h1>Gerät starten</h1>
+    <h1>Einstellungen</h1>
     <div id="devInfo"></div>
+    <a id="backLink" href="#" hidden>← Zurück zur App</a>
 
     <h2>Kasse</h2>
     <div class="start">
@@ -58,10 +75,25 @@
       <button type="button" data-role="ausgabe" data-no="3">Anzeige 3</button>
     </div>
 
+    <div class="field" style="margin-top:.75rem">
+      <label>Datenbank</label>
+      <button type="button" id="dbTest">Verbindung testen</button>
+    </div>
+
     <hr>
     <button type="button" id="unlock">Administration (PIN)</button>
 
     <div id="adminBox" hidden>
+      <div class="field">
+        <label>Gerätecodes (6 Ziffern, für den Start der Geräte)</label>
+        <div id="codeList"></div>
+      </div>
+
+      <div class="field">
+        <label>Verbundene Geräte</label>
+        <div id="deviceList"></div>
+      </div>
+
       <div class="field">
         <label for="adminPin">Neue Admin-PIN (zentral, leer = unverändert)</label>
         <input id="adminPin" name="adminPin" type="password" inputmode="numeric" autocomplete="off">
@@ -70,11 +102,6 @@
       <div class="field">
         <label>Artikel (K1–K3: Kassen, A1–A3: Anzeige, nur eine)</label>
         <div id="articleList"></div>
-      </div>
-
-      <div class="field">
-        <label>Datenbank</label>
-        <button type="button" id="dbTest">Verbindung testen</button>
       </div>
 
       <div class="actions">

@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, addDoc, doc, getDoc, updateDoc, setDoc, query, where, onSnapshot, serverTimestamp,
+  collection, addDoc, doc, getDoc, getDocFromServer, updateDoc, setDoc, query, where, onSnapshot, serverTimestamp,
   runTransaction
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
@@ -107,6 +107,15 @@ window.FWSync = {
   },
   saveAdminPin(pinHash) {
     return setDoc(settingsDoc, { pinHash, updated: serverTimestamp() }, { merge: true });
+  },
+
+  // Gerätecodes (nur live vom Server, kein Cache; wirft Fehler bei fehlender Verbindung)
+  async getDeviceCodes() {
+    const snap = await getDocFromServer(settingsDoc);
+    return (snap.exists() && snap.data().deviceCodes) || {};
+  },
+  saveDeviceCodes(deviceCodes) {
+    return setDoc(settingsDoc, { deviceCodes, updated: serverTimestamp() }, { merge: true });
   },
 };
 
