@@ -32,7 +32,17 @@
       const input = prompt('Gerätecode eingeben:');
       if (input === null) return;
       if (input.trim() !== codes[key]) { alert('Falscher Code.'); return; }
-      FWStore.saveConfig({ role: b.dataset.role, deviceNo: +b.dataset.no });
+      const nameIn = prompt('Gerätename (z. B. iPad Theke):', cfg.deviceName || '');
+      if (nameIn === null) return;
+      const deviceName = nameIn.trim();
+      // Name sofort in die Datenbank schreiben (max. 3 s warten)
+      try {
+        await Promise.race([
+          FWSync.heartbeat(b.dataset.role, +b.dataset.no, deviceName),
+          new Promise(res => setTimeout(res, 3000))
+        ]);
+      } catch { /* Heartbeat der Zielseite schreibt erneut */ }
+      FWStore.saveConfig({ role: b.dataset.role, deviceNo: +b.dataset.no, deviceName });
       location.href = b.dataset.role === 'kasse' ? './input.html' : './output.html';
     })
   );
@@ -60,13 +70,23 @@
       const inp = document.createElement('input');
       inp.type = 'text'; inp.inputMode = 'numeric'; inp.maxLength = 6;
       inp.placeholder = '6 Ziffern'; inp.value = codes[key] || '';
+      const save = async () => {
+        codes[key] = inp.value;
+        try {
+          await FWSync.saveDeviceCode(key, inp.value);
+          inp.style.outline = '';
+        } catch (e) {
+          inp.style.outline = '2px solid #e74c3c';
+          alert('Code konnte nicht gespeichert werden: ' + e.message);
+        }
+      };
       inp.addEventListener('input', () => {
         inp.value = inp.value.replace(/\D/g, '').slice(0, 6);
-        codes[key] = inp.value;
+        if (inp.value.length === 6 || inp.value === '') save();
       });
       const gen = document.createElement('button');
       gen.type = 'button'; gen.textContent = 'Neu';
-      gen.addEventListener('click', () => { codes[key] = newCode(); inp.value = codes[key]; });
+      gen.addEventListener('click', () => { inp.value = newCode(); save(); });
       row.append(lbl, inp, gen);
       codeEl.appendChild(row);
     });
@@ -169,38 +189,54 @@
   let devSub = null;
   const renderDevices = () => {
     deviceEl.innerHTML = '';
-    if (!devices.length) {
-      deviceEl.textContent = 'Keine Geräte gefunden.';
-      return;
-    }
     const now = Date.now();
-    devices
-      .sort((a, b) => a.role.localeCompare(b.role) || a.no - b.no)
-      .forEach(d => {
-        const online = now - d.lastSeen < 120000;
-        const row = document.createElement('div');
-        row.className = 'dev' + (online ? ' on' : '');
-        const dot = document.createElement('span');
-        dot.className = 'dot';
-        const name = document.createElement('span');
-        name.textContent = `${d.role === 'kasse' ? 'Kasse' : 'Anzeige'} ${d.no}`;
-        const seen = document.createElement('span');
-        seen.className = 'seen';
-        seen.textContent = (online ? 'online' : 'offline') + ' · ' +
-          new Date(d.lastSeen).toLocaleTimeString('de-DE');
-        row.append(dot, name, seen);
-        deviceEl.appendChild(row);
-      });
+    DEVICES.forEach(([key, label]) => {
+      const d = devices.find(x => `${x.role}-${x.no}` === key);
+      const online = !!d && now - d.lastSeen < 120000;
+      const row = document.createElement('div');
+      row.className = 'dev' + (online ? ' on' : '');
+      const dot = document.createElement('span');
+      dot.className = 'dot';
+      const name = document.createElement('span');
+      name.textContent = label + (d && d.name ? ` – ${d.name}` : '');
+      const seen = document.createElement('span');
+      seen.className = 'seen';
+      seen.textContent = d
+        ? (online ? 'online' : 'offline') + ' · ' + new Date(d.lastSeen).toLocaleString('de-DE')
+        : 'noch nie verbunden';
+      row.append(dot, name, seen);
+      deviceEl.appendChild(row);
+    });
   };
   const startDevices = () => {
     if (devSub) return;
     const run = () => {
+      renderDevices();
       devSub = FWSync.subscribeDevices(list => { devices = list; renderDevices(); });
       setInterval(renderDevices, 30000);
     };
     if (window.FWSync) run();
     else window.addEventListener('fwsync-ready', run, { once: true });
   };
+
+  // Alle Gerätenamen zurücksetzen
+  document.getElementById('resetNames').addEventListener('click', async () => {
+    if (!window.FWSync) { alert('Firebase noch nicht geladen.'); return; }
+    if (!confirm('Alle Gerätenamen wirklich zurücksetzen?')) return;
+    try {
+      await Promise.race([
+        FWSync.resetDeviceNames(),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('Zeitüberschreitung')), 8000))
+      ]);
+      // Lokalen Namen dieses Geräts ebenfalls entfernen
+      const c = FWStore.getConfig();
+      delete c.deviceName;
+      FWStore.saveConfig(c);
+      alert('Gerätenamen zurückgesetzt.');
+    } catch (e) {
+      alert('Fehler: ' + e.message);
+    }
+  });
 
   // Administration entsperren
   document.getElementById('unlock').addEventListener('click', async () => {
@@ -231,14 +267,9 @@
     e.preventDefault();
     if (!window.FWSync) { alert('Firebase noch nicht geladen.'); return; }
     const clean = list.filter(a => a.separator || (a.name && a.name.trim()));
-    if (codesLoaded && Object.values(codes).some(c => c && !/^\d{6}$/.test(c))) {
-      alert('Gerätecodes müssen genau 6 Ziffern haben (oder leer sein).');
-      return;
-    }
     try {
       const pin = form.adminPin.value.trim();
       if (pin) await FWStore.setAdminPin(pin);
-      if (codesLoaded) await FWSync.saveDeviceCodes(codes);
       await FWSync.saveArticles(clean);
       FWStore.saveArticles(clean);
       form.adminPin.value = '';

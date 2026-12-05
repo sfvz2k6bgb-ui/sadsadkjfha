@@ -1,8 +1,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, addDoc, doc, getDoc, getDocFromServer, updateDoc, setDoc, query, where, onSnapshot, serverTimestamp,
-  runTransaction
+  collection, addDoc, doc, getDoc, getDocs, getDocFromServer, updateDoc, setDoc, query, where, onSnapshot, serverTimestamp,
+  runTransaction, deleteField
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -62,11 +62,17 @@ window.FWSync = {
     return updateDoc(doc(db, 'orders', id), { status });
   },
 
-  // Gerät als aktiv melden
-  heartbeat(role, no) {
-    if (isDemo()) return Promise.resolve(null);
-    return setDoc(doc(db, 'devices', deviceId(role, no)),
-      { role, no, lastSeen: serverTimestamp() }, { merge: true });
+  // Gerät als aktiv melden (auch im Trainingsmodus); name = zuletzt verwendeter Gerätename
+  heartbeat(role, no, name) {
+    const data = { role, no, lastSeen: serverTimestamp() };
+    if (name) data.name = name;
+    return setDoc(doc(db, 'devices', deviceId(role, no)), data, { merge: true });
+  },
+
+  // Alle gespeicherten Gerätenamen löschen
+  async resetDeviceNames() {
+    const snap = await getDocs(devicesCol);
+    await Promise.all(snap.docs.map(d => updateDoc(d.ref, { name: deleteField() })));
   },
 
   // Aktive Geräte live empfangen
@@ -74,7 +80,7 @@ window.FWSync = {
     return onSnapshot(devicesCol, snap => {
       callback(snap.docs.map(d => {
         const x = d.data();
-        return { role: x.role, no: x.no, lastSeen: x.lastSeen?.toMillis?.() ?? Date.now() };
+        return { role: x.role, no: x.no, name: x.name || '', lastSeen: x.lastSeen?.toMillis?.() ?? Date.now() };
       }));
     }, err => console.error('Firestore:', err));
   },
@@ -116,6 +122,10 @@ window.FWSync = {
   },
   saveDeviceCodes(deviceCodes) {
     return setDoc(settingsDoc, { deviceCodes, updated: serverTimestamp() }, { merge: true });
+  },
+  // Einzelnen Gerätecode direkt speichern (leer = Code löschen)
+  saveDeviceCode(key, code) {
+    return setDoc(settingsDoc, { deviceCodes: { [key]: code }, updated: serverTimestamp() }, { merge: true });
   },
 };
 

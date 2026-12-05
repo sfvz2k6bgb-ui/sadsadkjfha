@@ -114,7 +114,7 @@ const isAdminAuthorized = () =>
 const startHeartbeat = () => {
   const cfg = getConfig();
   if (!isConfigured()) return;
-  const beat = () => window.FWSync && FWSync.heartbeat(cfg.role, cfg.deviceNo).catch(() => {});
+  const beat = () => window.FWSync && FWSync.heartbeat(cfg.role, cfg.deviceNo, cfg.deviceName).catch(() => {});
   if (window.FWSync) beat();
   else window.addEventListener('fwsync-ready', beat, { once: true });
   setInterval(beat, 60000);
