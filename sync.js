@@ -1,8 +1,9 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
 import {
-  initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, addDoc, doc, getDoc, getDocs, getDocFromServer, updateDoc, setDoc, query, where, onSnapshot, serverTimestamp,
-  runTransaction, deleteField
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
+  collection, addDoc, doc, getDoc, getDocs, getDocsFromServer, getDocFromServer, updateDoc, setDoc,
+  query, where, limit, writeBatch, onSnapshot, serverTimestamp,
+  runTransaction, deleteField, enableNetwork
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -15,10 +16,27 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-// Offline-Cache: Bestellungen werden bei fehlendem Netz später gesendet
-const db = initializeFirestore(app, {
-  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+// Long-Polling-Autodetect: stabiler bei iOS/WLAN-Proxys; Fallback auf Memory-Cache bei IndexedDB-Problemen
+let db;
+try {
+  db = initializeFirestore(app, {
+    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    experimentalAutoDetectLongPolling: true
+  });
+} catch (e) {
+  console.error('Persistenter Cache nicht verfügbar:', e);
+  db = initializeFirestore(app, {
+    localCache: memoryLocalCache(),
+    experimentalAutoDetectLongPolling: true
+  });
+}
+// Verbindung nach Netzwechsel/Rückkehr in die App erneut aufbauen
+const reconnect = () => enableNetwork(db).catch(() => {});
+window.addEventListener('online', reconnect);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') reconnect();
 });
+
 const ordersCol = collection(db, 'orders');
 const devicesCol = collection(db, 'devices');
 const deviceId = (role, no) => `${role}-${no}`;
@@ -28,15 +46,32 @@ const counterDoc = doc(db, 'counters', 'orders');
 
 const isDemo = () => localStorage.getItem('fw-kasse-articles-real') !== '1';
 
+// Format: Buchstabe + 3 Ziffern (A001 ... A999, B001 ...)
+const fmtNo = n =>
+  String.fromCharCode(65 + (Math.floor((n - 1) / 999) % 26)) + String(((n - 1) % 999) + 1).padStart(3, '0');
+
 window.FWSync = {
   // Eindeutige, fortlaufende Bestellnummer (benötigt Verbindung)
-  nextOrderNo() {
-    return runTransaction(db, async tx => {
+  async nextOrderNo() {
+    const n = await runTransaction(db, async tx => {
       const snap = await tx.get(counterDoc);
-      const n = (snap.exists() ? snap.data().value : 0) + 1;
-      tx.set(counterDoc, { value: n });
-      return n;
+      const v = (snap.exists() ? snap.data().value : 0) + 1;
+      tx.set(counterDoc, { value: v });
+      return v;
     });
+    return fmtNo(n);
+  },
+
+  // Komplette Bestellhistorie löschen und Nummernzähler zurücksetzen
+  async clearOrders() {
+    for (;;) {
+      const snap = await getDocsFromServer(query(ordersCol, limit(400)));
+      if (snap.empty) break;
+      const batch = writeBatch(db);
+      snap.docs.forEach(d => batch.delete(d.ref));
+      await batch.commit();
+    }
+    await setDoc(counterDoc, { value: 0 });
   },
 
   // Nicht awaiten: offline löst das Promise erst bei Verbindung auf

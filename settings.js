@@ -238,6 +238,23 @@
     }
   });
 
+  // Bestellhistorie löschen
+  document.getElementById('clearOrders').addEventListener('click', async e => {
+    if (!window.FWSync) { alert('Firebase noch nicht geladen.'); return; }
+    if (!confirm('Die KOMPLETTE Bestellhistorie wird unwiderruflich gelöscht und die Nummern starten neu bei A001. Fortfahren?')) return;
+    if (!confirm('Wirklich sicher?')) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      await FWSync.clearOrders();
+      alert('Bestellhistorie gelöscht.');
+    } catch (err) {
+      alert('Fehler: ' + err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   // Administration entsperren
   document.getElementById('unlock').addEventListener('click', async () => {
     if (!await FWStore.requireAdmin()) return;

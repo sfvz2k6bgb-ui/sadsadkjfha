@@ -12,44 +12,65 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="stylesheet" href="style.css">
   <style>
+    body { flex-direction: column; }
     #output {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      padding: var(--gap) var(--pad);
-      overflow-y: auto;
+      flex: 1; min-height: 0; display: flex; flex-direction: column;
+      padding: var(--gap) var(--pad); overflow: hidden;
     }
-    .order {
-      background: #3a3f44;
-      border-radius: 12px;
-      padding: var(--gap);
-      margin-bottom: var(--gap);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
+    .bar { display: flex; align-items: center; gap: var(--gap); margin-bottom: var(--gap); }
+    .bar h2 { margin: 0; font-size: var(--fs-lg); flex: 1; }
+    #pending {
+      background: #c0392b; color: #fff; border-radius: 999px;
+      padding: 4px 14px; font-weight: bold; font-size: var(--fs-base);
     }
-    .order button {
-      background: #1c69d4;
-      color: #fff;
-      border: none;
-      border-radius: 6px;
-      padding: 8px 12px;
-      cursor: pointer;
+    #pending[hidden] { display: none; }
+    #settingsBtn {
+      border: 0; border-radius: 8px; background: #555; color: #fff; padding: 6px 12px;
+      font-size: var(--fs-base);
     }
-    .order button:hover {
-      background: #155a8a;
+    #orderList {
+      flex: 1; min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: var(--gap);
     }
-    .order button.cancel {
-      background: #c0392b;
+    .empty { grid-column: 1 / -1; }
+    .ticket {
+      display: flex; flex-direction: column; min-height: 0; min-width: 0;
+      background: #fffbe6; color: #222;
+      font-family: "Courier New", Courier, monospace;
+      border-radius: 6px; padding: var(--gap);
     }
-    .order button.cancel:hover {
-      background: #a52c2c;
+    .ticket.postponed { background: #ffe9b0; }
+    .ticket h3 {
+      margin: 0 0 var(--gap); text-align: center; font-size: var(--fs-lg);
+      border-bottom: 1px dashed #999; padding-bottom: 4px;
     }
+    .ticket .body { flex: 1; min-height: 0; overflow-y: auto; font-size: var(--fs-sm); }
+    .ticket .line { display: flex; gap: 8px; padding: 2px 0; font-size: var(--fs-sm); }
+    .ticket .line .n { min-width: 2.2em; font-weight: bold; }
+    .ticket .pf { border-top: 1px dashed #999; margin-top: 4px; padding-top: 4px; }
+    .ticket .sum { text-align: right; font-weight: bold; border-top: 2px dashed #555; margin-top: 4px; padding-top: 4px; font-size: var(--fs-base); }
+    .ticket .btns { display: flex; gap: 6px; margin-top: var(--gap); }
+    .ticket .btns button {
+      flex: 1; min-height: var(--btn-sm); border: 0; border-radius: 8px;
+      color: #fff; font-size: var(--fs-lg); line-height: 1; padding: 2px 0;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    .ticket .btns button small { font-size: 10px; }
+    .ticket .btns button:active { opacity: .6; }
+    .b-ok { background: #2e9e4f; }
+    .b-next { background: #1c69d4; }
+    .b-stop { background: #c0392b; }
   </style>
 </head>
 <body>
   <section id="output">
-    <h2 id="title">Bestellungen <button id="settingsBtn" type="button" aria-label="Einstellungen" style="float:right;border:0;border-radius:8px;background:#555;color:#fff;padding:6px 12px">⚙️</button></h2>
+    <div class="bar">
+      <h2 id="title">Bestellungen </h2>
+      <span id="pending" hidden></span>
+      <button id="settingsBtn" type="button" aria-label="Einstellungen">⚙️</button>
+    </div>
     <div id="orderList"></div>
   </section>
 

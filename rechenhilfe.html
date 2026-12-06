@@ -45,12 +45,23 @@
     }
     .back:active { opacity: .6; }
 
+    #rotate {
+      display: none; position: fixed; inset: 0; z-index: 100;
+      background: #2b2f33; color: #fff;
+      align-items: center; justify-content: center;
+      text-align: center; font-size: var(--fs-xl); padding: 24px;
+    }
+    @media (orientation: portrait) {
+      #rotate { display: flex; }
+    }
+
     @media (max-height: 480px) {
       .box { padding: 4px var(--pad); }
     }
   </style>
 </head>
 <body>
+  <div id="rotate">Bitte das Gerät quer halten ↻</div>
   <section id="calc">
     <div class="disp">
       <div class="box"><div class="lbl">Zu zahlen</div><div class="val" id="toPay">0,00 €</div></div>
@@ -170,13 +181,16 @@
         const pfand = pfandLines(dep).map(l => ({ text: l.text, count: l.count }));
         try {
           if (FWStore.isDemo()) {
-            orderNo = 'T' + ((+localStorage.getItem('fwDemoNo') || 0) + 1);
-            localStorage.setItem('fwDemoNo', orderNo.slice(1));
+            const n = ((+localStorage.getItem('fwDemoNo') || 0) % 999) + 1;
+            localStorage.setItem('fwDemoNo', n);
+            orderNo = 'T' + String(n).padStart(3, '0');
           } else {
-            orderNo = await Promise.race([
+            const tryNo = () => Promise.race([
               FWSync.nextOrderNo(),
-              new Promise((_, rej) => setTimeout(() => rej(new Error('Keine Verbindung zur Datenbank')), 8000))
+              new Promise((_, rej) => setTimeout(() => rej(new Error('Keine Verbindung zur Datenbank')), 12000))
             ]);
+            try { orderNo = await tryNo(); }
+            catch { orderNo = await tryNo(); } // ein Wiederholversuch
           }
         } catch (e) {
           alert('Bestellnummer konnte nicht vergeben werden: ' + e.message);
